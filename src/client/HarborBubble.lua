@@ -31,25 +31,19 @@ local icons = {
 	[5] = {{.38,.59,.44,.39,"4e6388",25,.12},{.63,.65,.39,.34,"647899",-26,.15},{.56,.36,.43,.40,"9aafcf",-21,.12}},
 }
 
-function HarborBubble.create(parent, cargo, playerGui, onTrade)
+function HarborBubble.create(parent, cargo, layer, onTrade)
 	local anchor = Instance.new("Attachment")
 	anchor.Name = "Pensamento"
 	anchor.Position = Vector3.new(0, 3.0, 0)
 	anchor.Parent = parent
 
-	local bubble = Instance.new("BillboardGui")
-	bubble.Name = "Troca"
-	bubble.Adornee = anchor
-	bubble.AlwaysOnTop = true
-	bubble.LightInfluence = 0
-	bubble.Size = UDim2.fromOffset(84, 56)
-	bubble.StudsOffset = Vector3.new(0, 4, 0)
-	bubble.Parent = playerGui
-
 	local canvas = Instance.new("Frame")
-	canvas.Size = UDim2.fromScale(1, 1)
+	canvas.Name = "BalaoDeTroca"
+	canvas.AnchorPoint = Vector2.new(0.5, 0.5)
+	canvas.Size = UDim2.fromOffset(84, 56)
 	canvas.BackgroundTransparency = 1
-	canvas.Parent = bubble
+	canvas.Visible = false
+	canvas.Parent = layer
 
 	local cloud = block(canvas, .5, .36, .96, .64, "fff7e5", 0, .42)
 	local fillParts = {cloud}
@@ -110,8 +104,9 @@ function HarborBubble.create(parent, cargo, playerGui, onTrade)
 	hit.BackgroundTransparency = 1
 	hit.Text = ""
 	hit.ZIndex = 10
-	hit.Active = false
+	hit.Visible = false
 	hit.Selectable = false
+	hit.AutoButtonColor = false
 	hit.Parent = cloud
 	hit.Activated:Connect(onTrade)
 	return {
@@ -121,9 +116,16 @@ function HarborBubble.create(parent, cargo, playerGui, onTrade)
 			hit.Visible = enabled
 			hit.Active = enabled
 			hit.Selectable = enabled
-			bubble.Active = enabled
 		end,
-		destroy = function() bubble:Destroy() end,
+		reproject = function(camera)
+			if not camera then
+				canvas.Visible = false
+				return
+			end
+			local position, onScreen = camera:WorldToViewportPoint(anchor.WorldPosition + camera.CFrame.UpVector * 4)
+			canvas.Position = UDim2.fromOffset(position.X, position.Y)
+			canvas.Visible = onScreen
+		end,
 	}
 end
 

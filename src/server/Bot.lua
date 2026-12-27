@@ -41,7 +41,12 @@ function Bot.choose(s,options)
 			end
 			return score*(6-math.abs(7-s.numbers[a]))
 		elseif k=="Discard" then return hand[a]
-		elseif k=="Monopoly" then return 19-s.bank[a]-hand[a]
+		elseif k=="Monopoly" then
+			local total = 0
+			for player, rival in ipairs(s.players) do
+				if player ~= id then total += rival.hand[a] end
+			end
+			return total
 		elseif k=="Gift" then return -hand[a]
 		elseif k=="Trade" then return hand[b]==0 and 4+hand[a]*0.1 or -2
 		elseif k=="Swap" then return -5
@@ -61,7 +66,6 @@ function Bot.proposeTrade(s, partner)
 	local hand = s.players[id].hand
 	local partnerHand = s.players[partner].hand
 	for _, kind in ipairs({"City", "Village", "Road", "Buy"}) do
-		if kind == "Buy" and #s.deck == 0 then continue end
 		local cost = B.cost[kind]
 		local missing, wanted = nil, 0
 		for resource, amount in ipairs(cost) do
@@ -86,35 +90,34 @@ function Bot.proposeTrade(s, partner)
 			return TradeRules.validate(s, id, {
 				destination = "Player",
 				partner = partner,
-				give = preferred,
-				receive = missing,
-				offered = wanted,
-				wanted = wanted,
+				give = {[preferred] = wanted},
+				receive = {[missing] = wanted},
 			})
 		end
 	end
 	return nil
 end
 
-function Bot.acceptCounter(s, action)
-	if action.wanted < action.offered then return false end
-	local hand = s.players[s.turn].hand
+function Bot.acceptTrade(s, player, give, receive)
+	local hand = s.players[player].hand
 	for _, kind in ipairs({"City", "Village", "Road", "Buy"}) do
-		if kind == "Buy" and #s.deck == 0 then continue end
 		local missingBefore, affordableAfter = false, true
 		for resource, amount in ipairs(B.cost[kind]) do
 			local owned = hand[resource]
 			if owned < amount then missingBefore = true end
-			if resource == action.a then owned -= action.offered end
-			if resource == action.b then owned += action.wanted end
-			if owned < amount then
+			if owned - give[resource] + receive[resource] < amount then
 				affordableAfter = false
 				break
 			end
 		end
 		if missingBefore and affordableAfter then return true end
 	end
-	return false
+	local gain = 0
+	for resource, owned in ipairs(hand) do
+		-- An extra resource matters more when the stock is low.
+		gain += math.log(1 + owned - give[resource] + receive[resource]) - math.log(1 + owned)
+	end
+	return gain > 0
 end
 
 return Bot

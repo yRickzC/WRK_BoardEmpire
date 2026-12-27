@@ -81,7 +81,7 @@ local function place(entry, x, z, angle, height)
 	entry.model:PivotTo(target * CFrame.Angles(0, angle or 0, 0) * entry.pivot)
 end
 
-local function placeHarbor(parent, edge, playerGui, onTrade)
+local function placeHarbor(parent, edge, harborLayer, onTrade)
 	local outward = harborDirection(edge)
 	local angle = math.atan2(outward.X, outward.Y)
 	local dockX = edge.x + outward.X * 0.18
@@ -106,7 +106,8 @@ local function placeHarbor(parent, edge, playerGui, onTrade)
 	place(boatCargo, boatX, boatZ, angle, -0.46)
 	boatCargo.model.Parent = boat.model
 
-	return HarborBubble.create(dock.model:FindFirstChild("Cais"), edge.port, playerGui, onTrade)
+	local deck = boat.model:FindFirstChild("Convés") or boat.model:FindFirstChildWhichIsA("BasePart")
+	return HarborBubble.create(deck, edge.port, harborLayer, onTrade)
 end
 
 local function showPiece(scene, slots, index, owner, name, x, z, angle)
@@ -140,6 +141,11 @@ end
 function Island.create(playerGui, onHarborTrade)
 	local model = Instance.new("Model")
 	model.Name = "BoardEmpire"
+	local harborLayer = Instance.new("ScreenGui")
+	harborLayer.Name = "BoardHarbors"
+	harborLayer.ScreenInsets = Enum.ScreenInsets.None
+	harborLayer.ResetOnSpawn = false
+	harborLayer.Parent = playerGui
 	local scene = {
 		model = model,
 		hidden = Instance.new("Folder"),
@@ -148,6 +154,7 @@ function Island.create(playerGui, onHarborTrade)
 		houses = {},
 		roads = {},
 		harbors = {},
+		harborLayer = harborLayer,
 		robber = clone("Robber"),
 	}
 	local sea = clone("Sea")
@@ -173,7 +180,7 @@ function Island.create(playerGui, onHarborTrade)
 	for index, edge in B.edges do
 		if edge.port == nil then continue end
 		local harbor = index
-		scene.harbors[harbor] = placeHarbor(model, edge, playerGui, function() onHarborTrade(harbor) end)
+		scene.harbors[harbor] = placeHarbor(model, edge, harborLayer, function() onHarborTrade(harbor) end)
 	end
 	return scene
 end
@@ -266,8 +273,13 @@ function Island.update(scene, state)
 	end
 end
 
+function Island.reprojectHarbors(scene)
+	local camera = workspace.CurrentCamera
+	for _, bubble in pairs(scene.harbors) do bubble.reproject(camera) end
+end
+
 function Island.destroy(scene)
-	for _, bubble in pairs(scene.harbors) do bubble.destroy() end
+	scene.harborLayer:Destroy()
 	scene.model:Destroy()
 	scene.hidden:Destroy()
 end

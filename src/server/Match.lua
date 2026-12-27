@@ -69,11 +69,11 @@ function Match.options(s, roadsMissingMaterials)
 		if afford("City") and count(s.houses,-id)<4 then
 			for i,h in s.houses do if h==id then add("City",i) end end
 		end
-		if #s.deck>0 and afford("Buy") then add("Buy") end
+		if afford("Buy") then add("Buy") end
 		if id~=1 then
 			for k,n in p.hand do
 				if n>=R.rate(s,k) then
-					for j,m in s.bank do if j~=k and m>0 then add("Trade",k,j) end end
+					for j in ipairs(B.goods) do if j~=k then add("Trade",k,j) end end
 				end
 			end
 		end
@@ -92,8 +92,7 @@ function Match.options(s, roadsMissingMaterials)
 			end
 		end
 	elseif phase=="Gift" or phase=="Monopoly" then
-		for k,n in s.bank do if n>0 or phase=="Monopoly" then add(phase,k) end end
-		if #out==0 then add("Skip") end
+		for k in ipairs(B.goods) do add(phase,k) end
 	elseif phase=="Won" then add("Restart") end
 	return out
 end
@@ -215,7 +214,7 @@ function Match.apply(s,action)
 			if n<=0 then hand[k] = hand[k] - 1 p.hand[k] = p.hand[k] + 1 break end
 		end
 	elseif kind=="Buy" then
-		local k=table.remove(s.deck)
+		local k=R.drawDevelopmentCard()
 		p.fresh[k] = p.fresh[k] + 1
 	elseif kind=="Card" then
 		p.cards[a] = p.cards[a] - 1
@@ -235,15 +234,21 @@ function Match.apply(s,action)
 		change(s,"Build")
 	elseif kind=="Skip" then change(s,"Build")
 	elseif kind=="Trade" then
-		local amount = action.amount or 1
-		R.give(s,id,a,-(action.rate or R.rate(s,a))*amount)
-		R.give(s,id,b,amount)
+		if action.give then
+			for resource, amount in ipairs(action.give) do
+				R.give(s,id,resource,action.receive[resource]-amount)
+			end
+		else
+			R.give(s,id,a,-R.rate(s,a))
+			R.give(s,id,b,1)
+		end
 	elseif kind=="Swap" then
 		local rival=s.players[action.partner].hand
-		rival[a] += action.offered
-		rival[b] -= action.wanted
-		p.hand[a] -= action.offered
-		p.hand[b] += action.wanted
+		for resource, amount in ipairs(action.give) do
+			local change = action.receive[resource]-amount
+			p.hand[resource] += change
+			rival[resource] -= change
+		end
 	elseif kind=="End" then
 		for k,n in p.fresh do p.cards[k] = p.cards[k] + n p.fresh[k]=0 end
 		s.played=false

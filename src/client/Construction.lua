@@ -4,6 +4,7 @@ local TradeRules = require(storage:WaitForChild("TradeRules"))
 local Icons = require(script.Parent:WaitForChild("ResourceIcons"))
 local TradePanel = require(script.Parent:WaitForChild("TradePanel"))
 local OfferPanel = require(script.Parent:WaitForChild("OfferPanel"))
+local Dice = require(script.Parent:WaitForChild("Dice"))
 
 local Construction = {}
 local ink = Color3.fromHex("294357")
@@ -70,6 +71,12 @@ local silhouettes = {
 		{.50, .48, .77, .71, "ef5060", 0, .28},
 		{.50, .48, .54, .14, "fff7e5", 45, .5},
 		{.50, .48, .54, .14, "fff7e5", -45, .5},
+	},
+	Player = {
+		{.50, .70, .67, .37, "168e77", 0, .39},
+		{.50, .66, .51, .24, "55c5a7", 0, .37},
+		{.50, .34, .38, .38, "326ba0", 0, .5},
+		{.47, .29, .24, .14, "79bcdd", 0, .5},
 	},
 	Bank = {
 		{.50, .40, .46, .46, "376a98", 45, .08},
@@ -262,6 +269,77 @@ local function constructionIcon(parent, kind)
 	return container
 end
 
+local function renderDevelopmentHand(hand, player, actions, play)
+	clearRow(hand)
+	local kinds = {}
+	for index in ipairs(developmentCards) do
+		if player.cards[index] + player.fresh[index] > 0 then table.insert(kinds, index) end
+	end
+	for position, index in ipairs(kinds) do
+		local owned, fresh = player.cards[index], player.fresh[index]
+		local action = actions[index]
+		local fan = position - (#kinds + 1) / 2
+		local button = Instance.new("TextButton")
+		button.Name = developmentArt[index]
+		button.Size = UDim2.new(0.2, -4, 1, 0)
+		button.LayoutOrder = position
+		button.Text = ""
+		button.BackgroundTransparency = 1
+		button.AutoButtonColor = false
+		button.Selectable = action ~= nil
+		button.Parent = hand
+
+		local card = Instance.new("Frame")
+		card.Size = UDim2.new(1, -2, 1, -19)
+		card.AnchorPoint = Vector2.new(0.5, 1)
+		card.BackgroundColor3 = action and paper or muted
+		card.BorderSizePixel = 0
+		card.Parent = button
+		round(card, 9)
+		outline(card, ink, 2)
+		local stroke = card:FindFirstChildOfClass("UIStroke")
+
+		local icon = constructionIcon(card, developmentArt[index])
+		icon.AnchorPoint = Vector2.new(0.5, 0.5)
+		icon.Position = UDim2.fromScale(0.5, 0.31)
+		icon.Size = UDim2.fromScale(0.67, 0.51)
+		Instance.new("UIAspectRatioConstraint", icon)
+
+		local title = label(card, developmentCards[index], UDim2.new(1, -6, 0.26, 0), 13)
+		title.Position = UDim2.new(0, 3, 0.56, 0)
+		title.TextWrapped = true
+		local status = index == 5 and "Passiva" or action and "Usar"
+			or fresh > 0 and (fresh == 1 and "1 nova" or ("%d novas"):format(fresh)) or "Indisponível"
+		local caption = label(card, status, UDim2.new(1, -6, 0.17, 0), 11)
+		caption.Position = UDim2.new(0, 3, 0.82, 0)
+		local amount = owned + fresh
+		if amount > 1 then
+			local count = label(card, tostring(amount), UDim2.fromOffset(18, 18), 12)
+			count.AnchorPoint = Vector2.new(1, 0)
+			count.Position = UDim2.new(1, -2, 0, 2)
+			count.BackgroundTransparency = 0
+			count.BackgroundColor3 = costTile
+			round(count, 6)
+		end
+
+		local hovered, focused = false, false
+		local function highlight()
+			local selected = hovered or focused
+			card.Position = UDim2.new(0.5, 0, 1, math.abs(fan) * 2 - (selected and 17 or 4))
+			card.Rotation = selected and 0 or fan * 3
+			button.ZIndex = selected and 2 or 1
+			stroke.Color = selected and gold or ink
+		end
+		button.MouseEnter:Connect(function() hovered = true highlight() end)
+		button.MouseLeave:Connect(function() hovered = false highlight() end)
+		button.SelectionGained:Connect(function() focused = true highlight() end)
+		button.SelectionLost:Connect(function() focused = false highlight() end)
+		if action then button.Activated:Connect(function() play(action) end) end
+		highlight()
+	end
+	return #kinds > 0
+end
+
 local function constructionPin(parent)
 	local pin = Instance.new("Frame")
 	pin.Size = UDim2.fromScale(1, 1)
@@ -369,6 +447,35 @@ function Construction.create(playerGui, worldPoint, send)
 	dockLimit.Parent = turnDock
 	local turnControls = row(turnDock, UDim2.new(1, -12, 1, -12), UDim2.fromOffset(6, 6), 4)
 
+	local developmentHand = row(gui, UDim2.new(1, -28, 0, 112), UDim2.new(0.5, 0, 1, -16), 4)
+	developmentHand.Name = "MaoDeDesenvolvimento"
+	developmentHand.AnchorPoint = Vector2.new(0.5, 1)
+	developmentHand.ZIndex = 5
+	developmentHand.Visible = false
+	local handLimit = Instance.new("UISizeConstraint")
+	handLimit.MaxSize = Vector2.new(420, 112)
+	handLimit.Parent = developmentHand
+
+	local rollButton = Instance.new("TextButton")
+	rollButton.Name = "LancarDado"
+	rollButton.AnchorPoint = Vector2.new(0.5, 0.5)
+	rollButton.Position = UDim2.fromScale(0.5, 0.5)
+	rollButton.Size = UDim2.fromOffset(166, 166)
+	rollButton.BackgroundTransparency = 1
+	rollButton.BorderSizePixel = 0
+	rollButton.AutoButtonColor = false
+	rollButton.Text = ""
+	rollButton.ZIndex = 4
+	rollButton.Visible = false
+	rollButton.Parent = gui
+	local spinPreview, stopPreview = Dice.createPreview(rollButton)
+	local rollCaption = label(rollButton, "Lançar dado", UDim2.fromOffset(112, 24), 14)
+	rollCaption.AnchorPoint = Vector2.new(0.5, 0)
+	rollCaption.Position = UDim2.new(0.5, 0, 1, -14)
+	rollCaption.BackgroundColor3 = gold
+	rollCaption.BackgroundTransparency = 0
+	round(rollCaption, 8)
+
 	local cardGui = Instance.new("ScreenGui")
 	cardGui.Name = "BoardConstructionCards"
 	cardGui.ResetOnSpawn = false
@@ -388,6 +495,14 @@ function Construction.create(playerGui, worldPoint, send)
 	cardBackdrop.Selectable = false
 	cardBackdrop.Parent = cardGui
 
+	local tradeDestinations = row(cardGui, UDim2.new(1, -24, 0, 108), UDim2.fromScale(0.5, 0.5), 10)
+	tradeDestinations.AnchorPoint = Vector2.new(0.5, 0.5)
+	tradeDestinations.ZIndex = 2
+	tradeDestinations.Visible = false
+	local destinationsLimit = Instance.new("UISizeConstraint")
+	destinationsLimit.MaxSize = Vector2.new(512, 108)
+	destinationsLimit.Parent = tradeDestinations
+
 	local cardPanel = Instance.new("Frame")
 	cardPanel.AnchorPoint = Vector2.new(0.5, 0.5)
 	cardPanel.Position = UDim2.fromScale(0.5, 0.5)
@@ -405,22 +520,29 @@ function Construction.create(playerGui, worldPoint, send)
 	local panelTitle = label(cardPanel, "Escolher construção", UDim2.new(1, -102, 0, 33), 21)
 	panelTitle.Position = UDim2.fromOffset(48, 10)
 	local cards = row(cardPanel, UDim2.new(1, -24, 1, -62), UDim2.fromOffset(12, 48), 10)
-	local tradeList = Instance.new("ScrollingFrame")
-	tradeList.Size = cards.Size
-	tradeList.Position = cards.Position
-	tradeList.BackgroundTransparency = 1
-	tradeList.BorderSizePixel = 0
-	tradeList.CanvasSize = UDim2.fromOffset(0, 0)
-	tradeList.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	tradeList.ScrollingDirection = Enum.ScrollingDirection.Y
-	tradeList.ScrollBarThickness = 5
-	tradeList.ScrollBarImageColor3 = ink
-	tradeList.Visible = false
-	tradeList.Parent = cardPanel
+	local tradeWorkspace = Instance.new("ScrollingFrame")
+	tradeWorkspace.Name = "Negociacao"
+	tradeWorkspace.AnchorPoint = Vector2.new(0.5, 0.5)
+	tradeWorkspace.Position = UDim2.fromScale(0.5, 0.5)
+	tradeWorkspace.Size = UDim2.new(1, -24, 0.88, 0)
+	tradeWorkspace.BackgroundTransparency = 1
+	tradeWorkspace.BorderSizePixel = 0
+	tradeWorkspace.CanvasSize = UDim2.fromOffset(0, 0)
+	tradeWorkspace.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	tradeWorkspace.ScrollingDirection = Enum.ScrollingDirection.Y
+	tradeWorkspace.ScrollBarThickness = 5
+	tradeWorkspace.ScrollBarImageColor3 = ink
+	tradeWorkspace.ZIndex = 2
+	tradeWorkspace.Visible = false
 	local tradeLayout = Instance.new("UIListLayout")
 	tradeLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	tradeLayout.Padding = UDim.new(0, 5)
-	tradeLayout.Parent = tradeList
+	tradeLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	tradeLayout.Parent = tradeWorkspace
+	local workspaceLimit = Instance.new("UISizeConstraint")
+	workspaceLimit.MaxSize = Vector2.new(576, 320)
+	workspaceLimit.Parent = tradeWorkspace
+	tradeWorkspace.Parent = cardGui
 
 	local markers = Instance.new("Folder")
 	markers.Name = "PontosDeConstrucao"
@@ -429,12 +551,15 @@ function Construction.create(playerGui, worldPoint, send)
 	local mode, previousPhase, selected
 	local tradeDraft
 	local counterDraft
-	local buying, buyIndex, boughtCard, collection
+	local buying, buyIndex
+	local hasDevelopmentCards = false
 	local cardActions = {}
+	local discardActions = {}
 	local markersUsed = 0
 	local renderCards, render, close
 	local pending = false
 	local diceRolling = false
+	local rollIndex
 
 	local function submit(index)
 		if pending then return end
@@ -442,8 +567,21 @@ function Construction.create(playerGui, worldPoint, send)
 		send(version, index)
 	end
 
-	local function makeControl(text, action, active, parent)
-		local control = label(parent or turnControls, text, UDim2.new(0.30, 0, 1, 0), 15, action)
+	local function discardResource(resource)
+		local action = discardActions[resource]
+		if action then submit(action) end
+	end
+
+	rollButton.Activated:Connect(function()
+		if not rollIndex or pending or not rollButton.Active or cardGui.Enabled then return end
+		rollButton.Active = false
+		spinPreview(function()
+			if rollIndex then submit(rollIndex) end
+		end)
+	end)
+
+	local function makeControl(text, action, active)
+		local control = label(turnControls, text, UDim2.new(0.30, 0, 1, 0), 15, action)
 		if active then control.BackgroundColor3 = gold end
 		return control
 	end
@@ -458,6 +596,7 @@ function Construction.create(playerGui, worldPoint, send)
 		icon.Size = UDim2.fromOffset(30, 30)
 		local text = label(button, caption, UDim2.new(1, -4, 0, 16), 12)
 		text.Position = UDim2.new(0, 2, 1, -17)
+		return button
 	end
 
 	local function takeMarker(index)
@@ -514,6 +653,10 @@ function Construction.create(playerGui, worldPoint, send)
 		end
 		header.Position = UDim2.new(0.5, 0, 0, camera.ViewportSize.X < 650 and 55 or 15)
 		turnDock.Position = UDim2.new(0, 16, 1, camera.ViewportSize.X < 820 and -88 or -16)
+		local width, height = camera.ViewportSize.X, camera.ViewportSize.Y
+		local handBottom = width < 820 and -158 or width < 1300 and -88 or -16
+		developmentHand.Position = UDim2.new(0.5, 0, 1, handBottom)
+		developmentHand.Size = UDim2.new(1, -28, 0, height < 480 and 94 or 112)
 		for index = 1, markersUsed do
 			local entry = markerPool[index]
 			local point, visible = camera:WorldToViewportPoint(entry.hitPosition)
@@ -527,92 +670,60 @@ function Construction.create(playerGui, worldPoint, send)
 	end
 
 	local actionByPoint = {}
+	local function exitTrade()
+		tradeDraft = nil
+		render()
+	end
+
+	local tradeUi = {
+		label = label,
+		image = image,
+		outline = outline,
+		round = round,
+		row = row,
+		icon = constructionIcon,
+	}
+
 	renderCards = function()
 		clearRow(cards)
-		clearRow(tradeList)
+		clearRow(tradeDestinations)
+		clearRow(tradeWorkspace)
 		local trading = tradeDraft ~= nil
 		local incoming = state.incomingOffer
-		cardGui.Enabled = incoming ~= nil or selected ~= nil or trading or buying == true or collection == true
+		local choosingDestination = trading and incoming == nil and (tradeDraft.destination == nil
+			or (tradeDraft.port ~= nil and not TradeRules.ownsHarbor(state, 1, tradeDraft.port)))
+		local negotiating = incoming ~= nil or trading
+		if negotiating then
+			heading.Text = "Modo Negociação"
+			heading.Visible = true
+		end
+		cardGui.Enabled = incoming ~= nil or selected ~= nil or trading or buying == true
 		hitLayer.Visible = not cardGui.Enabled
-		close.Visible = incoming == nil
-		cards.Visible = incoming == nil and not trading and not collection
-		tradeList.Visible = incoming ~= nil or trading or collection == true
-		panelTitle.Text = trading and "Negociar" or buying and "Comprar carta" or "Escolher construção"
+		developmentHand.Visible = hasDevelopmentCards and not cardGui.Enabled
+		cardBackdrop.BackgroundTransparency = negotiating and 0.68 or 0.31
+		cardPanel.Visible = not negotiating
+		tradeDestinations.Visible = choosingDestination
+		tradeWorkspace.Visible = negotiating and not choosingDestination
+		if choosingDestination then
+			tradeWorkspace.CanvasPosition = Vector2.zero
+			TradePanel.renderDestinations(tradeDestinations, state, tradeDraft, tradeUi, renderCards, exitTrade)
+			return
+		end
+
 		if incoming then
 			if not counterDraft then
 				counterDraft = OfferPanel.new(incoming.action)
-				tradeList.CanvasPosition = Vector2.zero
+				tradeWorkspace.CanvasPosition = Vector2.zero
 			end
-			panelTitle.Text = incoming.status == "Declined" and "Contraproposta recusada"
-				or names[incoming.from] .. " quer negociar"
-			cardPanel.Size = UDim2.new(1, -24, 0.88, 0)
-			cardLimit.MaxSize = Vector2.new(435, counterDraft.side and 350 or 236)
-			OfferPanel.render(tradeList, incoming, state.me.hand, counterDraft, {
-				label = label,
-				image = image,
-				outline = outline,
-				round = round,
-				row = row,
-			}, renderCards, submit, pending)
+			OfferPanel.render(tradeWorkspace, incoming, state.me.hand, counterDraft, tradeUi, renderCards, submit, pending)
 			return
 		end
 		if trading then
-			local feedback = tradeDraft.sent and state.tradeFeedback
-			if feedback and not pending then
-				panelTitle.Text = ({
-					Accepted = "Troca concluída",
-					Declined = "Proposta recusada",
-					Unavailable = "Troca indisponível",
-				})[feedback.status] or "Negociar"
-			end
-			cardPanel.Size = UDim2.new(1, -24, 0.88, 0)
-			cardLimit.MaxSize = Vector2.new(488, 505)
-			TradePanel.render(tradeList, state, tradeDraft, label, constructionIcon, renderCards, submit, pending)
+			TradePanel.render(tradeWorkspace, state, tradeDraft, tradeUi, renderCards, submit, exitTrade, pending)
 			return
 		end
-		if collection then
-			panelTitle.Text = "Cartas de desenvolvimento"
-			cardPanel.Size = UDim2.new(1, -24, 0.88, 0)
-			cardLimit.MaxSize = Vector2.new(488, 402)
-			if state.phase == "Build" then
-				local purchase = label(tradeList, "Comprar carta", UDim2.new(1, -9, 0, 33), 15, function()
-					collection = false
-					boughtCard = nil
-					buying = true
-					renderCards()
-				end)
-				purchase.BackgroundColor3 = gold
-			end
-			for index, name in ipairs(developmentCards) do
-				local action = cardActions[index]
-				local card = Instance.new("Frame")
-				card.Size = UDim2.new(1, -9, 0, 51)
-				card.BackgroundColor3 = paper
-				card.BorderSizePixel = 0
-				card.LayoutOrder = index
-				card.Parent = tradeList
-				round(card, 10)
-				local icon = constructionIcon(card, developmentArt[index])
-				icon.Position = UDim2.fromOffset(6, 6)
-				icon.Size = UDim2.fromOffset(39, 39)
-				local nameLabel = label(card, name, UDim2.new(1, -120, 0, 23), 15)
-				nameLabel.Position = UDim2.fromOffset(50, 4)
-				nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-				local owned, fresh = state.me.cards[index], state.me.fresh[index]
-				local details = index == 5 and ("%d • Pontos passivos"):format(owned + fresh)
-					or ("%d prontas · %d novas"):format(owned, fresh)
-				local count = label(card, details, UDim2.new(1, -120, 0, 18), 12)
-				count.Position = UDim2.fromOffset(50, 26)
-				count.TextXAlignment = Enum.TextXAlignment.Left
-				if action then
-					local use = label(card, "Usar", UDim2.fromOffset(62, 32), 14, function() submit(action) end)
-					use.AnchorPoint = Vector2.new(1, 0.5)
-					use.Position = UDim2.new(1, -6, 0.5, 0)
-					use.BackgroundColor3 = gold
-				end
-			end
-			return
-		end
+		close.Visible = true
+		panelTitle.Text = buying and "Comprar carta" or "Escolher construção"
 		if not selected and not buying then return end
 		local atPoint = actionByPoint[selected] or {}
 		local setup = state.phase == "Settle"
@@ -620,16 +731,6 @@ function Construction.create(playerGui, worldPoint, send)
 		local single = #choices == 1
 		cardPanel.Size = UDim2.new(1, -24, 0, 286)
 		cardLimit.MaxSize = Vector2.new(single and 300 or 530, 286)
-		if buying and boughtCard then
-			panelTitle.Text = "Carta comprada"
-			local result = label(cards, developmentCards[boughtCard], UDim2.fromScale(1, 1), 22)
-			result.TextYAlignment = Enum.TextYAlignment.Bottom
-			local icon = constructionIcon(result, developmentArt[boughtCard])
-			icon.AnchorPoint = Vector2.new(0.5, 0.5)
-			icon.Position = UDim2.fromScale(0.5, 0.44)
-			icon.Size = UDim2.fromOffset(112, 112)
-			return
-		end
 		for _, kind in choices do
 			local option = buying and buyIndex or atPoint[kind]
 			local card = Instance.new("Frame")
@@ -685,8 +786,7 @@ function Construction.create(playerGui, worldPoint, send)
 				end
 			end
 
-			local unavailable = buying and state.deck == 0 and "Baralho vazio" or "Indisponível"
-			local confirm = label(card, option and (buying and "Comprar" or "Construir") or unavailable, UDim2.new(1, -16, 0, 34), 16,
+			local confirm = label(card, option and (buying and "Comprar" or "Construir") or "Indisponível", UDim2.new(1, -16, 0, 34), 16,
 				option and function() submit(option) end or nil)
 			confirm.Position = UDim2.new(0, 8, 1, -42)
 			confirm.BackgroundTransparency = 0
@@ -695,19 +795,18 @@ function Construction.create(playerGui, worldPoint, send)
 		end
 	end
 	local function closeCards()
-		if pending or state.incomingOffer or (tradeDraft and state.tradeFeedback and state.tradeFeedback.status == "Waiting") then return end
+		if pending or state.incomingOffer or tradeDraft then return end
 		selected = nil
-		tradeDraft = nil
 		buying = false
-		collection = false
 		renderCards()
 	end
 	local function openTrade(port)
 		if pending or cardGui.Enabled or not state or state.phase ~= "Build" or state.turn ~= 1 or state.actor ~= nil then return end
 		if port and not TradeRules.ownsHarbor(state, 1, port) then return end
 		tradeDraft = TradePanel.new(port)
-		tradeList.CanvasPosition = Vector2.zero
-		renderCards()
+		mode = nil
+		tradeWorkspace.CanvasPosition = Vector2.zero
+		render()
 	end
 	cardBackdrop.Activated:Connect(closeCards)
 	close = label(cardPanel, "×", UDim2.fromOffset(31, 31), 23, closeCards)
@@ -715,12 +814,23 @@ function Construction.create(playerGui, worldPoint, send)
 	close.Position = UDim2.new(1, -10, 0, 10)
 	close.BackgroundColor3 = costTile
 
+	local function toggleBuildMode(nextMode)
+		if mode == nextMode then
+			mode = nil
+		else
+			mode = nextMode
+		end
+		selected = nil
+		render()
+	end
+
 	render = function()
 		clearRow(controls)
 		clearRow(turnControls)
 		actionByPoint = {}
 		buyIndex = nil
 		cardActions = {}
+		discardActions = {}
 		local mandatoryControls = {}
 		local done, roll, openingRoll
 		for index, action in ipairs(options) do
@@ -741,10 +851,11 @@ function Construction.create(playerGui, worldPoint, send)
 				buyIndex = index
 			elseif kind == "Card" then
 				cardActions[action.a] = index
-			elseif kind == "Discard" or kind == "Steal" or kind == "Skip" or kind == "Restart"
+			elseif kind == "Discard" then
+				discardActions[action.a] = index
+			elseif kind == "Steal" or kind == "Skip" or kind == "Restart"
 				or kind == "Gift" or kind == "Monopoly" then
-				local caption = kind == "Discard" and ("Descartar " .. Board.goods[action.a])
-					or kind == "Steal" and names[action.a] or kind == "Restart" and "Reiniciar"
+				local caption = kind == "Steal" and names[action.a] or kind == "Restart" and "Reiniciar"
 					or (kind == "Gift" or kind == "Monopoly") and Board.goods[action.a] or "Continuar"
 				local actionIndex = index
 				table.insert(mandatoryControls, makeControl(caption, function() submit(actionIndex) end))
@@ -755,24 +866,25 @@ function Construction.create(playerGui, worldPoint, send)
 				control.Size = UDim2.new(1 / #mandatoryControls, -6, 1, 0)
 			end
 		end
-		local function openCollection()
-			collection = true
-			tradeList.CanvasPosition = Vector2.zero
+		local function openPurchase()
+			buying = true
 			renderCards()
 		end
-		if roll then
-			local button = makeControl("Lançar dados", function() submit(roll) end, true)
-			button.Size = UDim2.new(0.8, -4, 1, 0)
-			makeTurnAction("Buy", "Cartas", openCollection)
-		end
+		rollIndex = openingRoll or roll
+		rollButton.Visible = rollIndex ~= nil
+		rollButton.Active = rollButton.Visible
+		rollButton.Selectable = rollButton.Visible
+		rollCaption.Text = openingRoll and "Lançar dado" or "Lançar dados"
+		if not rollIndex then stopPreview() end
 		if done then
-			makeTurnAction("City", "Construir cidade", function() mode = "Building" selected = nil render() end, mode == "Building")
-			makeTurnAction("Road", "Construir estrada", function() mode = "Road" selected = nil render() end, mode == "Road")
+			makeTurnAction("City", "Construir cidade", function() toggleBuildMode("Building") end, mode == "Building")
+			makeTurnAction("Road", "Construir estrada", function() toggleBuildMode("Road") end, mode == "Road")
 			makeTurnAction("Trade", "Negociar", function() openTrade() end)
-			makeTurnAction("Buy", "Cartas", openCollection)
+			makeTurnAction("Buy", "Comprar carta", openPurchase)
 			makeTurnAction("End", "Encerrar turno", function() submit(done) end)
 		end
-		turnDock.Visible = done ~= nil or roll ~= nil or #mandatoryControls > 0
+		turnDock.Visible = done ~= nil or #mandatoryControls > 0
+		hasDevelopmentCards = renderDevelopmentHand(developmentHand, state.me, cardActions, submit)
 		glow.Visible = mode == "Building" or mode == "Road"
 		if state.phase == "Opening" then
 			local opening = state.opening
@@ -786,15 +898,20 @@ function Construction.create(playerGui, worldPoint, send)
 			openingStatus.Visible = true
 			controls.Position = UDim2.fromOffset(0, 70)
 			heading.Visible = true
-			if openingRoll then
-				makeControl("Lançar dado", function() submit(openingRoll) end, true, controls)
-			else
+			if not openingRoll then
 				local message = diceRolling and ("%s lançou"):format(names[state.turn]) or ("Vez de %s"):format(names[state.turn])
 				if state.turn == 1 then message = diceRolling and "Você lançou" or "Sua vez" end
 				local status = label(controls, message, UDim2.fromScale(0.64, 1), 15)
 				status.BackgroundTransparency = 0
 				round(status, 10)
 			end
+		elseif next(discardActions) then
+			local remaining = state.discards[1]
+			heading.Text = remaining == 1 and "Descarte 1 recurso" or ("Descarte %d recursos"):format(remaining)
+			heading.Visible = true
+			openingStatus.Text = "Arraste para fora do inventário"
+			openingStatus.Visible = true
+			controls.Position = UDim2.fromOffset(0, 70)
 		else
 			local showWinner = state.starter ~= nil and state.setup == 1
 			heading.Text = mode == "Building" and "Modo Construção / Prédio"
@@ -851,18 +968,12 @@ function Construction.create(playerGui, worldPoint, send)
 	end
 
 	local function update(nextState, nextOptions, nextVersion, isRolling)
-		if buying and pending and state then
-			for index, count in ipairs(nextState.me.fresh) do
-				if count > state.me.fresh[index] then boughtCard = index break end
-			end
-		end
 		state, options, version = nextState, nextOptions, nextVersion
 		if not state.incomingOffer then counterDraft = nil end
 		diceRolling = isRolling == true
 		pending = false
 		selected = nil
-		buying = buying == true and boughtCard ~= nil and state.phase == "Build" and state.turn == 1
-		collection = false
+		buying = false
 		if state.phase ~= "Build" or state.turn ~= 1 then tradeDraft = nil end
 		if #options == 0 then
 			mode = nil
@@ -872,9 +983,7 @@ function Construction.create(playerGui, worldPoint, send)
 			mode = "Road"
 		elseif state.phase == "Block" then
 			mode = "Block"
-		elseif state.phase == "Build" then
-			if previousPhase ~= "Build" or not mode then mode = "Building" end
-		else
+		elseif state.phase ~= "Build" or previousPhase ~= "Build" then
 			mode = nil
 		end
 		previousPhase = state.phase
@@ -882,6 +991,7 @@ function Construction.create(playerGui, worldPoint, send)
 	end
 
 	local function destroy()
+		stopPreview()
 		for _, entry in markerPool do entry.disk:Destroy() end
 		markers:Destroy()
 		roadWarning:Destroy()
@@ -889,7 +999,7 @@ function Construction.create(playerGui, worldPoint, send)
 		gui:Destroy()
 	end
 
-	return update, reproject, destroy, openTrade
+	return update, reproject, destroy, openTrade, discardResource
 end
 
 return Construction

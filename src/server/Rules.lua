@@ -1,5 +1,17 @@
 local B = require(game.ReplicatedStorage.Shared)
 local Rules = {}
+
+local developmentPool = {}
+for kind, weight in {14, 2, 2, 2, 5} do
+	for _ = 1, weight do
+		table.insert(developmentPool, kind)
+	end
+end
+
+function Rules.drawDevelopmentCard()
+	return developmentPool[math.random(#developmentPool)]
+end
+
 local function shuffled(list)
 	for i=#list,2,-1 do
 		local j = math.random(i)
@@ -12,21 +24,17 @@ function Rules.new()
 	local s = {
 		phase="Opening", turn=1, setup=1, houses=table.create(54,0), roads=table.create(72,0),
 		opening={contenders={1,2,3}, results={0,0,0}, round=1, index=1},
-		players={}, bank=table.create(5,19), army=0, route=0, robber=10, dice={0,0},
+		players={}, army=0, route=0, robber=10, dice={0,0},
 		land=shuffled({1,1,1,1,2,2,2,3,3,3,3,4,4,4,4,5,5,5}),
-		deck={}, log={"Funde duas aldeias. Vença com 10 pontos."},
+		log={"Funde duas aldeias. Vença com 10 pontos."},
 	}
 	table.insert(s.land,10,6)
 	-- Distribuição sem 6 e 8 vizinhos.
 	s.numbers = {5,6,11,8,3,4,9,10,5,0,6,12,4,8,10,3,11,9,2}
 	for i=1,3 do
-		s.players[i]={hand=table.create(5,0), cards=table.create(5,0), fresh=table.create(5,0),
+		s.players[i]={hand=table.create(#B.goods,0), cards=table.create(5,0), fresh=table.create(5,0),
 			knights=0,length=0,points=0}
 	end
-	for kind,count in {14,2,2,2,5} do
-		for _=1,count do table.insert(s.deck,kind) end
-	end
-	shuffled(s.deck)
 	return s
 end
 
@@ -38,7 +46,6 @@ end
 
 function Rules.give(s,id,k,n)
 	s.players[id].hand[k] = s.players[id].hand[k] + n
-	s.bank[k] = s.bank[k] - n
 end
 
 function Rules.harvest(s,roll)
@@ -52,9 +59,8 @@ function Rules.harvest(s,roll)
 				end
 			end
 		end
-		local enough=Rules.total(due)<=s.bank[k]
 		for id,n in due do
-			if enough or n==Rules.total(due) then Rules.give(s,id,k,math.min(n,s.bank[k])) end
+			Rules.give(s,id,k,n)
 		end
 	end
 end

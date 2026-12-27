@@ -18,7 +18,6 @@ local function publish(player,room,action)
 	room.options=(bot or room.offer~=nil or room.incomingOffer~=nil) and {} or options
 	local view=table.clone(s)
 	view.roadsMissingMaterials=roadsMissingMaterials
-	view.deck=#s.deck
 	view.players={}
 	for i,p in s.players do
 		view.players[i]={points=p.points,length=p.length,knights=p.knights,total=R.total(p.hand)}
@@ -59,10 +58,8 @@ local function negotiate(player,room,request)
 		task.delay(1.3,function()
 			if sessions[player]~=room or room.offer~=action then return end
 			local state=room.state
-			local hand=state.players[action.partner].hand
 			local accepts=TradeRules.canCompleteSwap(state,1,action)
-				and hand[action.b]>action.wanted and action.offered>=action.wanted
-				and (hand[action.a]==0 or action.offered>action.wanted)
+				and Bot.acceptTrade(state,action.partner,action.receive,action.give)
 			room.offer=nil
 			if accepts then Match.apply(state,action) end
 			room.tradeFeedback={status=accepts and "Accepted" or "Declined",partner=action.partner}
@@ -84,15 +81,14 @@ local function answerOffer(player,room,response)
 			partner=1,
 			give=response.receive,
 			receive=response.give,
-			offered=response.wanted,
-			wanted=response.offered,
 		})
 		offer.status="Waiting"
 		publish(player,room)
 		task.delay(1,function()
 			if sessions[player]~=room or room.incomingOffer~=offer then return end
 			local state=room.state
-			if action and TradeRules.canCompleteSwap(state,offer.from,action) and Bot.acceptCounter(state,action) then
+			if action and TradeRules.canCompleteSwap(state,offer.from,action)
+				and Bot.acceptTrade(state,offer.from,action.give,action.receive) then
 				Match.apply(state,action)
 				offer.status="Accepted"
 				publish(player,room)

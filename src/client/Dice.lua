@@ -18,6 +18,55 @@ local secondBounce = 0.17
 local duration = fallTime + firstBounce + secondBounce
 local resultHold = 0.70
 local halfSide = template.PrimaryPart.Size.X / 2
+local previewPose = CFrame.Angles(math.rad(15), math.rad(-28), math.rad(-12))
+
+function Dice.createPreview(parent)
+	local viewport = Instance.new("ViewportFrame")
+	viewport.Size = UDim2.fromScale(0.88, 0.88)
+	viewport.AnchorPoint = Vector2.new(0.5, 0.5)
+	viewport.Position = UDim2.fromScale(0.5, 0.49)
+	viewport.BackgroundTransparency = 1
+	viewport.Ambient = Color3.fromHex("d4dce0")
+	viewport.LightColor = Color3.fromHex("fff4cf")
+	viewport.LightDirection = Vector3.new(-1, -1, -1)
+	viewport.Parent = parent
+
+	local camera = Instance.new("Camera")
+	camera.CFrame = CFrame.lookAt(Vector3.new(0, 2, 18), Vector3.zero)
+	camera.FieldOfView = 34
+	camera.Parent = viewport
+	viewport.CurrentCamera = camera
+
+	local die = template:Clone()
+	die:PivotTo(previewPose)
+	die.Parent = viewport
+	local playback
+
+	local function stop()
+		if playback then
+			playback:Disconnect()
+			playback = nil
+			die:PivotTo(previewPose)
+		end
+	end
+
+	local function spin(finished)
+		if playback then return end
+		local elapsed = 0
+		playback = RunService.PreRender:Connect(function(deltaTime)
+			elapsed += deltaTime
+			local progress = math.clamp(elapsed / 0.3, 0, 1)
+			local angle = progress * math.pi * 2
+			die:PivotTo(previewPose * CFrame.Angles(math.sin(angle) * 0.6, angle, 0))
+			if progress == 1 then
+				stop()
+				finished()
+			end
+		end)
+	end
+
+	return spin, stop
+end
 
 local function heightAboveGround(time)
 	if time < fallTime then
