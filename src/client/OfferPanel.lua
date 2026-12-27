@@ -13,7 +13,7 @@ function OfferPanel.new(action)
 	return {give = table.clone(action.receive), receive = table.clone(action.give)}
 end
 
-function OfferPanel.render(parent, incoming, hand, draft, ui, refresh, submit, pending)
+function OfferPanel.render(parent, incoming, names, hand, draft, ui, refresh, submit, pending)
 	local waiting = pending or incoming.status == "Waiting"
 	local accepted = incoming.status == "Accepted"
 	local original = OfferPanel.new(incoming.action)
@@ -31,9 +31,9 @@ function OfferPanel.render(parent, incoming, hand, draft, ui, refresh, submit, p
 	header.BackgroundColor3 = cream
 	ui.round(header, 10)
 	header.Text = accepted and "Contraproposta aceita"
-		or waiting and ("Aguardando %s…"):format(Board.names[incoming.from])
+		or waiting and ("Aguardando %s…"):format(names[incoming.from])
 		or incoming.status == "Declined" and "Contraproposta recusada"
-		or Board.names[incoming.from] .. " quer negociar"
+		or names[incoming.from] .. " quer negociar"
 
 	local function canAdd(side, resource)
 		if side == "give" then return draft.give[resource] < hand[resource] end

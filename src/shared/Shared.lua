@@ -1,5 +1,5 @@
 local Board = {
-	names = {"Você", "Iara", "Bento"},
+	names = {"Você", "Bot", "Bot"},
 	goods = {"Madeira", "Argila", "Lã", "Cereal", "Minério"},
 	cost = {
 		Road = {1,1,0,0,0}, Village = {1,1,1,1,0},

@@ -20,18 +20,44 @@ local function shuffled(list)
 	return list
 end
 
-function Rules.new()
+local function hotTokensSeparated(numbers)
+	for _, node in ipairs(B.nodes) do
+		local hot = false
+		for _, tile in ipairs(node.tiles) do
+			local number = numbers[tile]
+			if number == 6 or number == 8 then
+				if hot then return false end
+				hot = true
+			end
+		end
+	end
+	return true
+end
+
+local function shuffledNumbers(desert)
+	local tokens = {2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12}
+	repeat
+		shuffled(tokens)
+		table.insert(tokens, desert, 0)
+		if hotTokensSeparated(tokens) then return tokens end
+		table.remove(tokens, desert)
+	until false
+end
+
+function Rules.new(names)
+	local solo = names == nil
+	names = names or B.names
 	local s = {
-		phase="Opening", turn=1, setup=1, houses=table.create(54,0), roads=table.create(72,0),
-		opening={contenders={1,2,3}, results={0,0,0}, round=1, index=1},
+		phase="Opening", turn=1, setup=1, houses=table.create(54,0), roads=table.create(72,0), names=names, solo=solo,
+		opening={contenders={}, results=table.create(#names,0), round=1, index=1},
 		players={}, army=0, route=0, robber=10, dice={0,0},
 		land=shuffled({1,1,1,1,2,2,2,3,3,3,3,4,4,4,4,5,5,5}),
 		log={"Funde duas aldeias. Vença com 10 pontos."},
 	}
 	table.insert(s.land,10,6)
-	-- Distribuição sem 6 e 8 vizinhos.
-	s.numbers = {5,6,11,8,3,4,9,10,5,0,6,12,4,8,10,3,11,9,2}
-	for i=1,3 do
+	s.numbers = shuffledNumbers(s.robber)
+	for i=1,#names do
+		s.opening.contenders[i]=i
 		s.players[i]={hand=table.create(#B.goods,0), cards=table.create(5,0), fresh=table.create(5,0),
 			knights=0,length=0,points=0}
 	end
@@ -50,7 +76,7 @@ end
 
 function Rules.harvest(s,roll)
 	for k=1,5 do
-		local due=table.create(3,0)
+		local due=table.create(#s.players,0)
 		for t,tile in B.tiles do
 			if s.land[t]==k and s.numbers[t]==roll and s.robber~=t then
 				for _,v in tile.nodes do

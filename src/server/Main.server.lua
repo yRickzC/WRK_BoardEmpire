@@ -2,11 +2,31 @@ local Players=game:GetService("Players")
 local R=require(script.Parent.Rules)
 local Match=require(script.Parent.Match)
 local Bot=require(script.Parent.Bot)
+local Lobby=require(script.Parent.Lobby)
+local WinRanking=require(script.Parent.WinRanking)
+local MatchEntry=require(script.Parent.MatchEntry)
 local TradeRules=require(game.ReplicatedStorage.TradeRules)
 local remote=Instance.new("RemoteEvent")
 remote.Name="Empire"
 local sessions={}
+local loadingCharacters={}
+local nextMatchId=0
+local lobbySpawn
+local recordWin
+local entry
 Players.CharacterAutoLoads=false
+
+local function spawnInLobby(player)
+	if player.Parent~=Players or sessions[player] or entry.contains(player) or loadingCharacters[player] then return end
+	loadingCharacters[player]=true
+	player.RespawnLocation=lobbySpawn
+	local ok, problem=pcall(player.LoadCharacterAsync,player)
+	loadingCharacters[player]=nil
+	if not ok and player.Parent==Players then
+		warn("Falha ao carregar avatar do lobby: "..tostring(problem))
+		task.delay(Players.RespawnTime,spawnInLobby,player)
+	end
+end
 
 local function publish(player,room,action)
 	local s=room.state
@@ -20,15 +40,17 @@ local function publish(player,room,action)
 	view.roadsMissingMaterials=roadsMissingMaterials
 	view.players={}
 	for i,p in s.players do
-		view.players[i]={points=p.points,length=p.length,knights=p.knights,total=R.total(p.hand)}
+		view.players[i]={points=p.points,length=p.length,knights=p.knights,total=R.total(p.hand),
+			developmentTotal=R.total(p.cards)+R.total(p.fresh)}
 		if i~=1 and s.phase~="Won" then view.players[i].points = view.players[i].points - p.cards[5]-p.fresh[5] end
 	end
 	view.me=s.players[1]
 	view.tradeFeedback=room.tradeFeedback
 	view.incomingOffer=room.incomingOffer
+	room.view=view
 	local openingRoll=action~=nil and action.kind=="OpeningRoll"
 	local rolled=openingRoll or (action~=nil and action.kind=="Roll")
-	remote:FireClient(player,view,room.options,room.version,rolled)
+	remote:FireClient(player,view,room.options,room.version,rolled,room.id)
 	if bot and not room.incomingOffer then
 		task.delay(openingRoll and 1.75 or 0.65,function()
 			if sessions[player]~=room then return end
@@ -112,30 +134,76 @@ local function answerOffer(player,room,response)
 	publish(player,room)
 end
 
-remote.OnServerEvent:Connect(function(player,version,index)
+local function enterEmpire(player)
+	if sessions[player] or loadingCharacters[player] then return end
+	nextMatchId+=1
+	local room={id=-nextMatchId,state=R.new(),version=0}
+	sessions[player]=room
+	player.Character:Destroy()
+	publish(player,room)
+end
+
+entry=MatchEntry.bind(Players,remote,function(player)
+	return player.Parent==Players and not sessions[player] and not loadingCharacters[player]
+end,enterEmpire,function(player) recordWin(player) end,spawnInLobby)
+
+local displays, rankingSize
+lobbySpawn,displays,rankingSize=Lobby.bind(workspace:WaitForChild("Lobby"),{
+	{id="Empire",enter=entry.open},
+})
+recordWin=WinRanking.start("BoardEmpireWins_v1",rankingSize,displays.Empire)
+
+remote.OnServerEvent:Connect(function(player,version,index,matchId)
 	local room=sessions[player]
-	local action
-	if not room then
-		if version~=0 then return end
-		room={state=R.new(),version=0}
-		sessions[player]=room
+	if not room then return end
+	if version=="Sync" and not room.synced then
+		room.synced=true
+		remote:FireClient(player,room.view,room.options,room.version,false,room.id)
+		return
+	end
+	if matchId~=room.id then return end
+	if version~=room.version or room.offer then return end
+	if room.incomingOffer then
+		answerOffer(player,room,index)
+		return
+	end
+	if typeof(index)=="table" then
+		if room.state.turn==1 and room.state.phase=="Build" and room.state.actor==nil then negotiate(player,room,index) end
+		return
+	end
+	if typeof(index)~="number" then return end
+	local action=room.options[index]
+	if not action then return end
+	if action.kind=="ReturnToLobby" then
+		if room.state.phase~="Won" then return end
+		sessions[player]=nil
+		remote:FireClient(player,nil)
+		spawnInLobby(player)
+		return
+	end
+	room.tradeFeedback=nil
+	if action.kind=="Restart" then
+		room.state=R.new()
 	else
-		if version~=room.version or room.offer then return end
-		if room.incomingOffer then
-			answerOffer(player,room,index)
-			return
-		end
-		if typeof(index)=="table" then
-			if room.state.turn==1 and room.state.phase=="Build" and room.state.actor==nil then negotiate(player,room,index) end
-			return
-		end
-		if typeof(index)~="number" then return end
-		action=room.options[index]
-		if not action then return end
-		room.tradeFeedback=nil
-		if action.kind=="Restart" then room.state=R.new() else Match.apply(room.state,action) end
+		Match.apply(room.state,action)
 	end
 	publish(player,room,action)
 end)
+
+local function setupPlayer(player)
+	player.CharacterAdded:Connect(function(character)
+		local humanoid=character:WaitForChild("Humanoid")
+		humanoid.Died:Connect(function()
+			entry.close(player)
+			task.delay(Players.RespawnTime,function()
+				if player.Character==character then spawnInLobby(player) end
+			end)
+		end)
+	end)
+	task.defer(spawnInLobby,player)
+end
+
+Players.PlayerAdded:Connect(setupPlayer)
 Players.PlayerRemoving:Connect(function(player) sessions[player]=nil end)
 remote.Parent=game.ReplicatedStorage
+for _,player in Players:GetPlayers() do setupPlayer(player) end

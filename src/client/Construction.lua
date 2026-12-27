@@ -6,6 +6,8 @@ local TradePanel = require(script.Parent:WaitForChild("TradePanel"))
 local OfferPanel = require(script.Parent:WaitForChild("OfferPanel"))
 local Dice = require(script.Parent:WaitForChild("Dice"))
 
+local ResultEffects = require(script.Parent:WaitForChild("ResultEffects"))
+
 local Construction = {}
 local ink = Color3.fromHex("294357")
 local cream = Color3.fromHex("fff7e5")
@@ -145,7 +147,6 @@ local silhouettes = {
 local titles = {Village = "Aldeia", City = "Cidade", Buy = "Carta de desenvolvimento"}
 local developmentCards = {"Cavaleiro", "Construção de estradas", "Ano de fartura", "Monopólio", "Ponto de vitória"}
 local developmentArt = {"Knight", "RoadBuilding", "Plenty", "Monopoly", "Victory"}
-local names = Board.names
 
 local function round(object, radius)
 	local corner = Instance.new("UICorner")
@@ -430,6 +431,86 @@ function Construction.create(playerGui, worldPoint, send)
 	round(openingStatus, 9)
 	local controls = row(header, UDim2.new(1, 0, 0, 33), UDim2.fromOffset(0, 40), 6)
 
+	local score = Instance.new("Frame")
+	score.Name = "Placar"
+	score.AnchorPoint = Vector2.new(1, 0)
+	score.Position = UDim2.new(1, -16, 0, 15)
+	score.Size = UDim2.new(1, -32, 0, 104)
+	score.BackgroundTransparency = 1
+	score.ZIndex = 3
+	score.Visible = false
+	score.Parent = gui
+	local scoreLimit = Instance.new("UISizeConstraint")
+	scoreLimit.Parent = score
+
+	local pointsLabel = label(score, "", UDim2.fromOffset(106, 33), 18)
+	pointsLabel.AnchorPoint = Vector2.new(1, 0)
+	pointsLabel.Position = UDim2.fromScale(1, 0)
+	pointsLabel.BackgroundTransparency = 0
+	round(pointsLabel, 11)
+	outline(pointsLabel, ink, 2)
+
+	local cardGap, cardWidth = 6, 94
+	local playersRow = row(score, UDim2.new(1, 0, 0, 54), UDim2.fromOffset(0, 41), cardGap)
+	playersRow.Name = "Jogadores"
+	local playerCards = {}
+
+	local function counter(card, position, icon)
+		local stat = Instance.new("Frame")
+		stat.Position = position
+		stat.Size = UDim2.new(0.5, -6, 0, 24)
+		stat.BackgroundColor3 = costTile
+		stat.BorderSizePixel = 0
+		stat.Parent = card
+		round(stat, 6)
+		icon.Parent = stat
+		icon.Size = UDim2.fromOffset(16, 16)
+		icon.Position = UDim2.fromOffset(3, 4)
+		local value = label(stat, "", UDim2.new(1, -20, 1, 0), 13)
+		value.Position = UDim2.fromOffset(19, 0)
+		return value
+	end
+
+	local function updateScore(state)
+		score.Visible = state.phase ~= "Won"
+		if not score.Visible then return end
+		local points = state.players[state.seat].points
+		pointsLabel.Text = points == 1 and "1 ponto" or ("%d pontos"):format(points)
+		local count = #state.players
+		scoreLimit.MaxSize = Vector2.new(count * cardWidth + (count - 1) * cardGap, 104)
+
+		for seat, player in ipairs(state.players) do
+			local entry = playerCards[seat]
+			if not entry then
+				local card = Instance.new("Frame")
+				card.Name = "Jogador" .. seat
+				card.LayoutOrder = seat
+				card.BackgroundColor3 = cream
+				card.BorderSizePixel = 0
+				card.Parent = playersRow
+				round(card, 10)
+				outline(card, ink, 2)
+
+				local nameLabel = label(card, "", UDim2.new(1, -10, 0, 19), 13)
+				nameLabel.Position = UDim2.fromOffset(5, 4)
+				nameLabel.TextScaled = false
+				nameLabel.TextSize = 13
+				nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+				entry = {
+					card = card,
+					name = nameLabel,
+					resources = counter(card, UDim2.fromOffset(4, 25), image(card, Icons[0])),
+					development = counter(card, UDim2.new(0.5, 2, 0, 25), constructionIcon(card, "Buy")),
+				}
+				playerCards[seat] = entry
+			end
+			entry.card.Size = UDim2.new(1 / count, -cardGap * (count - 1) / count, 1, 0)
+			entry.name.Text = state.names[seat]
+			entry.resources.Text = tostring(player.total)
+			entry.development.Text = tostring(player.developmentTotal or 0)
+		end
+	end
+
 	local turnDock = Instance.new("Frame")
 	turnDock.Name = "AcoesDoTurno"
 	turnDock.AnchorPoint = Vector2.new(0, 1)
@@ -567,6 +648,73 @@ function Construction.create(playerGui, worldPoint, send)
 		send(version, index)
 	end
 
+	local resultOverlay = Instance.new("Frame")
+	resultOverlay.Name = "ResultadoDaPartida"
+	resultOverlay.Size = UDim2.fromScale(1, 1)
+	resultOverlay.BackgroundTransparency = 1
+	resultOverlay.ZIndex = 10
+	resultOverlay.Visible = false
+	resultOverlay.Parent = gui
+
+	local resultPanel = Instance.new("Frame")
+	resultPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	resultPanel.Position = UDim2.fromScale(0.5, 0.5)
+	resultPanel.Size = UDim2.new(1, -32, 0, 138)
+	resultPanel.BackgroundTransparency = 1
+	resultPanel.ZIndex = 2
+	resultPanel.Parent = resultOverlay
+	local resultLimit = Instance.new("UISizeConstraint")
+	resultLimit.MaxSize = Vector2.new(380, 138)
+	resultLimit.Parent = resultPanel
+
+	local resultTitle = label(resultPanel, "", UDim2.new(1, 0, 0, 68), 40)
+	resultTitle.BackgroundTransparency = 0
+	round(resultTitle, 17)
+
+	local resultAction, restartAction
+	local resultMenu = label(resultPanel, "Voltar ao menu", UDim2.fromOffset(176, 46), 18, function()
+		if resultAction then submit(resultAction) end
+	end)
+	resultMenu.AnchorPoint = Vector2.new(0.5, 0)
+	resultMenu.Position = UDim2.new(0.5, 0, 0, 82)
+	local resultRestart = label(resultPanel, "Reiniciar", UDim2.fromOffset(126, 46), 18, function()
+		if restartAction then submit(restartAction) end
+	end)
+	resultRestart.AnchorPoint = Vector2.new(0.5, 0)
+	resultRestart.Position = UDim2.new(0.5, 0, 0, 136)
+
+	local result, stopResultEffects
+	local function renderResult(isFinished)
+		local outcome
+		if isFinished then outcome = state.turn == state.seat and "Victory" or "Defeat" end
+		if result ~= outcome then
+			if stopResultEffects then
+				stopResultEffects()
+				stopResultEffects = nil
+			end
+			result = outcome
+			if outcome then
+				stopResultEffects = ResultEffects.start(resultOverlay, outcome == "Victory")
+			end
+		end
+		resultOverlay.Visible = isFinished
+		if not isFinished then return end
+
+		local won = outcome == "Victory"
+		resultPanel.Position = UDim2.new(0.5, 0, 0.5, won and 35 or -36)
+		resultTitle.Text = won and "Você venceu!" or "Você perdeu!"
+		resultTitle.TextColor3 = won and ink or Color3.fromHex("282828")
+		resultTitle.BackgroundColor3 = won and gold or Color3.fromHex("d7d7d7")
+		resultMenu.TextColor3 = resultTitle.TextColor3
+		resultMenu.BackgroundColor3 = won and cream or Color3.fromHex("ededed")
+		resultMenu.Visible = resultAction ~= nil
+		resultMenu.Size = UDim2.new(0.72, 0, 0, 46)
+		resultRestart.Size = UDim2.new(0.48, 0, 0, 36)
+		resultRestart.Visible = restartAction ~= nil
+		resultRestart.TextColor3 = resultTitle.TextColor3
+		resultRestart.BackgroundColor3 = resultMenu.BackgroundColor3
+	end
+
 	local function discardResource(resource)
 		local action = discardActions[resource]
 		if action then submit(action) end
@@ -654,6 +802,16 @@ function Construction.create(playerGui, worldPoint, send)
 		header.Position = UDim2.new(0.5, 0, 0, camera.ViewportSize.X < 650 and 55 or 15)
 		turnDock.Position = UDim2.new(0, 16, 1, camera.ViewportSize.X < 820 and -88 or -16)
 		local width, height = camera.ViewportSize.X, camera.ViewportSize.Y
+		local headerTop = width < 650 and 55 or 15
+		local cardsTop = 41
+		local scoreWidth = math.min(width - 32, scoreLimit.MaxSize.X)
+		local headerWidth = math.min(width - 28, 400)
+		if heading.Visible and scoreWidth + 16 > (width - headerWidth) / 2 then
+			local headerHeight = openingStatus.Visible and 69 or 37
+			if state and state.phase == "Opening" and openingStatus.Visible then headerHeight += 32 end
+			cardsTop = math.max(cardsTop, headerTop + headerHeight - 15 + 4)
+		end
+		playersRow.Position = UDim2.fromOffset(0, cardsTop)
 		local handBottom = width < 820 and -158 or width < 1300 and -88 or -16
 		developmentHand.Position = UDim2.new(0.5, 0, 1, handBottom)
 		developmentHand.Size = UDim2.new(1, -28, 0, height < 480 and 94 or 112)
@@ -691,7 +849,7 @@ function Construction.create(playerGui, worldPoint, send)
 		local trading = tradeDraft ~= nil
 		local incoming = state.incomingOffer
 		local choosingDestination = trading and incoming == nil and (tradeDraft.destination == nil
-			or (tradeDraft.port ~= nil and not TradeRules.ownsHarbor(state, 1, tradeDraft.port)))
+			or (tradeDraft.port ~= nil and not TradeRules.ownsHarbor(state, state.seat, tradeDraft.port)))
 		local negotiating = incoming ~= nil or trading
 		if negotiating then
 			heading.Text = "Modo Negociação"
@@ -715,7 +873,7 @@ function Construction.create(playerGui, worldPoint, send)
 				counterDraft = OfferPanel.new(incoming.action)
 				tradeWorkspace.CanvasPosition = Vector2.zero
 			end
-			OfferPanel.render(tradeWorkspace, incoming, state.me.hand, counterDraft, tradeUi, renderCards, submit, pending)
+			OfferPanel.render(tradeWorkspace, incoming, state.names, state.me.hand, counterDraft, tradeUi, renderCards, submit, pending)
 			return
 		end
 		if trading then
@@ -801,9 +959,9 @@ function Construction.create(playerGui, worldPoint, send)
 		renderCards()
 	end
 	local function openTrade(port)
-		if pending or cardGui.Enabled or not state or state.phase ~= "Build" or state.turn ~= 1 or state.actor ~= nil then return end
-		if port and not TradeRules.ownsHarbor(state, 1, port) then return end
-		tradeDraft = TradePanel.new(port)
+		if pending or cardGui.Enabled or not state or state.phase ~= "Build" or state.turn ~= state.seat or state.actor ~= nil then return end
+		if port and not TradeRules.ownsHarbor(state, state.seat, port) then return end
+		tradeDraft = TradePanel.new(port, state.seat)
 		mode = nil
 		tradeWorkspace.CanvasPosition = Vector2.zero
 		render()
@@ -825,6 +983,7 @@ function Construction.create(playerGui, worldPoint, send)
 	end
 
 	render = function()
+		local names = state.names
 		clearRow(controls)
 		clearRow(turnControls)
 		actionByPoint = {}
@@ -833,6 +992,7 @@ function Construction.create(playerGui, worldPoint, send)
 		discardActions = {}
 		local mandatoryControls = {}
 		local done, roll, openingRoll
+		resultAction, restartAction = nil, nil
 		for index, action in ipairs(options) do
 			local kind = action.kind
 			local onMap = (mode == "Building" and (kind == "Village" or kind == "City"))
@@ -853,9 +1013,12 @@ function Construction.create(playerGui, worldPoint, send)
 				cardActions[action.a] = index
 			elseif kind == "Discard" then
 				discardActions[action.a] = index
-			elseif kind == "Steal" or kind == "Skip" or kind == "Restart"
-				or kind == "Gift" or kind == "Monopoly" then
-				local caption = kind == "Steal" and names[action.a] or kind == "Restart" and "Reiniciar"
+			elseif kind == "ReturnToLobby" then
+				resultAction = index
+			elseif kind == "Restart" then
+				restartAction = index
+			elseif kind == "Steal" or kind == "Skip" or kind == "Gift" or kind == "Monopoly" then
+				local caption = kind == "Steal" and names[action.a]
 					or (kind == "Gift" or kind == "Monopoly") and Board.goods[action.a] or "Continuar"
 				local actionIndex = index
 				table.insert(mandatoryControls, makeControl(caption, function() submit(actionIndex) end))
@@ -866,6 +1029,9 @@ function Construction.create(playerGui, worldPoint, send)
 				control.Size = UDim2.new(1 / #mandatoryControls, -6, 1, 0)
 			end
 		end
+		local finished = state.phase == "Won"
+		renderResult(finished)
+		updateScore(state)
 		local function openPurchase()
 			buying = true
 			renderCards()
@@ -884,7 +1050,7 @@ function Construction.create(playerGui, worldPoint, send)
 			makeTurnAction("End", "Encerrar turno", function() submit(done) end)
 		end
 		turnDock.Visible = done ~= nil or #mandatoryControls > 0
-		hasDevelopmentCards = renderDevelopmentHand(developmentHand, state.me, cardActions, submit)
+		hasDevelopmentCards = not finished and renderDevelopmentHand(developmentHand, state.me, cardActions, submit)
 		glow.Visible = mode == "Building" or mode == "Road"
 		if state.phase == "Opening" then
 			local opening = state.opening
@@ -900,13 +1066,16 @@ function Construction.create(playerGui, worldPoint, send)
 			heading.Visible = true
 			if not openingRoll then
 				local message = diceRolling and ("%s lançou"):format(names[state.turn]) or ("Vez de %s"):format(names[state.turn])
-				if state.turn == 1 then message = diceRolling and "Você lançou" or "Sua vez" end
+				if state.turn == state.seat then message = diceRolling and "Você lançou" or "Sua vez" end
 				local status = label(controls, message, UDim2.fromScale(0.64, 1), 15)
 				status.BackgroundTransparency = 0
 				round(status, 10)
 			end
+		elseif finished then
+			heading.Visible = false
+			openingStatus.Visible = false
 		elseif next(discardActions) then
-			local remaining = state.discards[1]
+			local remaining = state.discards[state.seat]
 			heading.Text = remaining == 1 and "Descarte 1 recurso" or ("Descarte %d recursos"):format(remaining)
 			heading.Visible = true
 			openingStatus.Text = "Arraste para fora do inventário"
@@ -963,8 +1132,8 @@ function Construction.create(playerGui, worldPoint, send)
 			entry.hit.Visible = false
 		end
 		markers.Parent = markersUsed > 0 and workspace or nil
-		reproject()
 		renderCards()
+		reproject()
 	end
 
 	local function update(nextState, nextOptions, nextVersion, isRolling)
@@ -974,7 +1143,7 @@ function Construction.create(playerGui, worldPoint, send)
 		pending = false
 		selected = nil
 		buying = false
-		if state.phase ~= "Build" or state.turn ~= 1 then tradeDraft = nil end
+		if state.phase ~= "Build" or state.turn ~= state.seat then tradeDraft = nil end
 		if #options == 0 then
 			mode = nil
 		elseif state.phase == "Settle" then
@@ -991,6 +1160,7 @@ function Construction.create(playerGui, worldPoint, send)
 	end
 
 	local function destroy()
+		if stopResultEffects then stopResultEffects() end
 		stopPreview()
 		for _, entry in markerPool do entry.disk:Destroy() end
 		markers:Destroy()

@@ -24,8 +24,8 @@ local function reset(draft, destination, port)
 	draft.sent = false
 end
 
-function TradePanel.new(port)
-	local draft = {partner = 2}
+function TradePanel.new(port, seat)
+	local draft = {partner = seat == 1 and 2 or 1}
 	reset(draft, port and "Harbor" or nil, port)
 	return draft
 end
@@ -33,7 +33,7 @@ end
 local function ownsPorts(state)
 	local ports = {}
 	for id, edge in ipairs(Board.edges) do
-		if edge.port ~= nil and Rules.ownsHarbor(state, 1, id) then table.insert(ports, id) end
+		if edge.port ~= nil and Rules.ownsHarbor(state, state.seat, id) then table.insert(ports, id) end
 	end
 	return ports
 end
@@ -208,7 +208,7 @@ function TradePanel.render(parent, state, draft, ui, refresh, submit, close, pen
 	local title = withPlayer and "Negociar com jogador" or draft.port and "Barco" or "Banco"
 	if rate then title ..= (" • %d por 1"):format(rate) end
 	if waiting then
-		title = withPlayer and ("Aguardando %s…"):format(Board.names[draft.partner]) or "Confirmando troca…"
+		title = withPlayer and ("Aguardando %s…"):format(state.names[draft.partner]) or "Confirmando troca…"
 	elseif feedback then
 		title = ({Accepted = "Troca concluída", Declined = "Proposta recusada", Unavailable = "Troca indisponível"})[feedback.status] or title
 	end
@@ -220,8 +220,9 @@ function TradePanel.render(parent, state, draft, ui, refresh, submit, close, pen
 	local ports = draft.port and ownsPorts(state) or {}
 	if withPlayer then
 		panesY = 84
-		for id = 2, #Board.names do
-			button(destinations, Board.names[id], UDim2.new(0.5, -4, 1, 0), function()
+		for id, name in ipairs(state.names) do
+			if id == state.seat then continue end
+			button(destinations, name, UDim2.new(1 / (#state.names - 1), -4, 1, 0), function()
 				draft.partner = id
 				draft.sent = false
 				refresh()
@@ -273,7 +274,7 @@ function TradePanel.render(parent, state, draft, ui, refresh, submit, close, pen
 	if not Rules.fits(hand, draft.give) then
 		errorText = "Recursos insuficientes para esta oferta"
 	elseif not withPlayer and hasItems then
-		local credit = Rules.maritimeCredit(state, 1, draft.destination, draft.port, draft.give)
+		local credit = Rules.maritimeCredit(state, state.seat, draft.destination, draft.port, draft.give)
 		if credit == nil then
 			errorText = draft.destination == "Bank" and ("Use %d recursos por item. Pode misturar."):format(rate)
 				or ("Ofereça grupos de %d do mesmo recurso"):format(rate)

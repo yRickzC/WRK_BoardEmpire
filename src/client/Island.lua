@@ -7,7 +7,7 @@ local HarborBubble=require(script.Parent:WaitForChild("HarborBubble"))
 local ResourceIcons=require(script.Parent:WaitForChild("ResourceIcons"))
 local rgb=Color3.fromHex
 local Island={
-	teams={rgb("34e4de"),rgb("ff6854"),rgb("bf91ff")},
+	teams={rgb("34e4de"),rgb("ff6854"),rgb("bf91ff"),rgb("f6c35a")},
 }
 -- Perspectiva longa para manter a escala das peças quase constante.
 local scale=10
@@ -176,6 +176,7 @@ function Island.create(playerGui, onHarborTrade)
 	icon.Image = ResourceIcons.Robber
 	icon.Parent = badge
 	badge.Parent = pawn
+	scene.robberBadge = badge
 
 	for index, edge in B.edges do
 		if edge.port == nil then continue end
@@ -231,10 +232,13 @@ local function showTileNumber(entry, tile, number)
 end
 
 function Island.update(scene, state)
-	local canTrade = state.turn == 1 and state.phase == "Build" and state.actor == nil
+	local lost = state.phase == "Won" and state.turn ~= state.seat
+	scene.harborLayer.Enabled = not lost
+	scene.robberBadge.Enabled = not lost
+	local canTrade = state.turn == state.seat and state.phase == "Build" and state.actor == nil
 		and (not state.tradeFeedback or state.tradeFeedback.status ~= "Waiting")
 	for index, bubble in pairs(scene.harbors) do
-		local owned = TradeRules.ownsHarbor(state, 1, index)
+		local owned = TradeRules.ownsHarbor(state, state.seat, index)
 		bubble.update(owned, owned and canTrade)
 	end
 	for index, entry in scene.tiles do
@@ -253,7 +257,7 @@ function Island.update(scene, state)
 			entry.model.Parent = scene.model
 			scene.tiles[index] = entry
 		end
-		showTileNumber(scene.tiles[index], tile, state.numbers[index])
+		showTileNumber(scene.tiles[index], tile, lost and 0 or state.numbers[index])
 	end
 	for index, owner in state.roads do
 		local edge = B.edges[index]

@@ -1,7 +1,6 @@
 local B=require(game.ReplicatedStorage.Shared)
 local R=require(script.Parent.Rules)
 local Match={}
-local setupOffsets={0,1,2,2,1,0}
 local nextPhase={
 	Opening={Settle=true},
 	Settle={Path=true}, Path={Settle=true,Roll=true}, Roll={Build=true,Discard=true,Block=true},
@@ -22,7 +21,7 @@ local function count(list,value)
 	return n
 end
 
-function Match.options(s, roadsMissingMaterials)
+function Match.options(s, roadsMissingMaterials, isBot)
 	if s.phase=="Opening" then return {{kind="OpeningRoll"}} end
 	local out={}
 	local function add(kind,a,b,partner)
@@ -70,7 +69,7 @@ function Match.options(s, roadsMissingMaterials)
 			for i,h in s.houses do if h==id then add("City",i) end end
 		end
 		if afford("Buy") then add("Buy") end
-		if id~=1 then
+		if isBot or (s.solo and id~=1) then
 			for k,n in p.hand do
 				if n>=R.rate(s,k) then
 					for j in ipairs(B.goods) do if j~=k then add("Trade",k,j) end end
@@ -93,7 +92,10 @@ function Match.options(s, roadsMissingMaterials)
 		end
 	elseif phase=="Gift" or phase=="Monopoly" then
 		for k in ipairs(B.goods) do add(phase,k) end
-	elseif phase=="Won" then add("Restart") end
+	elseif phase=="Won" then
+		if s.solo then add("Restart") end
+		add("ReturnToLobby")
+	end
 	return out
 end
 
@@ -162,7 +164,7 @@ function Match.apply(s,action)
 		s.houses[a]=id
 		if phase=="Settle" then
 			s.origin=a
-			if s.setup>3 then
+			if s.setup>#s.players then
 				for _,t in B.nodes[a].tiles do
 					local k=s.land[t]
 					if k~=6 then R.give(s,id,k,1) end
@@ -174,9 +176,15 @@ function Match.apply(s,action)
 		s.roads[a]=id
 		if phase=="Path" then
 			s.setup = s.setup + 1
-			local offset = setupOffsets[s.setup]
-			s.turn = (s.starter - 1 + (offset or 0)) % #s.players + 1
-			change(s, offset and "Settle" or "Roll")
+			local size = #s.players
+			if s.setup > 2 * size then
+				s.turn = s.starter
+				change(s, "Roll")
+			else
+				local offset = math.min(s.setup - 1, 2 * size - s.setup)
+				s.turn = (s.starter - 1 + offset) % size + 1
+				change(s, "Settle")
+			end
 		elseif phase=="Free" then
 			s.left = s.left - 1
 			if s.left==0 then change(s,"Build") end
@@ -252,12 +260,12 @@ function Match.apply(s,action)
 	elseif kind=="End" then
 		for k,n in p.fresh do p.cards[k] = p.cards[k] + n p.fresh[k]=0 end
 		s.played=false
-		s.turn=id%3+1
+		s.turn=id%#s.players+1
 		change(s,"Roll")
 	end
 	if kind=="Steal" then change(s,s.resume) end
 	if verb then
-		table.insert(s.log,1,B.names[id].." • "..verb)
+		table.insert(s.log,1,s.names[id].." • "..verb)
 		s.log[4]=nil
 	end
 	R.score(s,kind=="Road" or kind=="Village")

@@ -2,6 +2,12 @@
   "name": "BoardEmpire",
   "tree": {
     "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "Lobby": {
+        "$path": "src/workspace/Lobby.rbxm"
+      }
+    },
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
       "$path": "src/shared"
